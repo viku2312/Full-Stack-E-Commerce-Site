@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Mini E-Commerce</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+  <!-- Top Bar -->
+  <header class="bg-blue-600 text-white px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <h1 class="text-2xl font-bold">Mini E-Commerce</h1>
+    <div class="flex gap-2 items-center">
+      <input id="search" type="text" placeholder="Search products..." class="px-3 py-2 rounded text-black w-56">
+      <button id="openCart" class="bg-white text-blue-600 px-3 py-2 rounded font-semibold">Cart (<span id="cartCount">0</span>)</button>
+    </div>
+  </header>
+
+  <!-- Status banners -->
+  <div id="banner" class="max-w-5xl mx-auto mt-3 px-4"></div>
+
+  <!-- Content -->
+  <main class="max-w-5xl mx-auto px-4 py-6">
+    <h2 class="text-xl font-semibold mb-3">Products</h2>
+    <div id="grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5"></div>
+  </main>
+
+  <!-- Cart Drawer -->
+  <div id="drawer" class="fixed inset-0 hidden">
+    <div class="absolute inset-0 bg-black/40" id="backdrop"></div>
+    <aside class="absolute right-0 top-0 h-full w-[90%] sm:w-[420px] bg-white shadow-xl p-4 flex flex-col">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold">Your Cart</h3>
+        <button id="closeCart" class="text-gray-600">✕</button>
+      </div>
+      <div id="cartItems" class="flex-1 overflow-auto divide-y"></div>
+      <div class="border-t pt-4">
+        <div class="flex items-center justify-between mb-3">
+          <span class="font-semibold">Subtotal</span>
+          <span class="font-bold" id="subtotal">₹0</span>
+        </div>
+        <button id="checkout" class="w-full bg-blue-600 text-white py-3 rounded font-semibold">Checkout</button>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    // ---- Config ----
+    const API_BASE = "http://localhost:5000"; // change to deployed server URL when deployed
+    const CURRENCY = "₹";
+
+    // ---- State ----
+    let PRODUCTS = [];
+    let FILTER = "";
+    let CART = JSON.parse(localStorage.getItem("CART_V1") || "[]"); // [{id, qty}]
+
+    // ---- DOM ----
+    const grid = document.getElementById("grid");
+    const search = document.getElementById("search");
+    const cartCount = document.getElementById("cartCount");
+    const drawer = document.getElementById("drawer");
+    const backdrop = document.getElementById("backdrop");
+    const openBtn = document.getElementById("openCart");
+    const closeBtn = document.getElementById("closeCart");
+    const cartItems = document.getElementById("cartItems");
+    const subtotalEl = document.getElementById("subtotal");
+    const checkoutBtn = document.getElementById("checkout");
+    const banner = document.getElementById("banner");
+
+    // ---- Utils ----
+    const fmt = (n) => CURRENCY + n.toLocaleString("en-IN");
+
+    const saveCart = () => {
+      localStorage.setItem("CART_V1", JSON.stringify(CART));
+      updateCartCount();
+    };
+
+    const updateCartCount = () => {
+      const count = CART.reduce((a, i) => a + i.qty, 0);
+      cartCount.textContent = count;
+    };
+
+    const findInCart = (id) => CART.find(i => i.id === id);
+    const addToCart = (id) => {
+      const existing = findInCart(id);
+      if (existing) existing.qty += 1;
+      else CART.push({ id, qty: 1 });
+      saveCart(); renderCart();
+    };
+    const setQty = (id, qty) => {
+      qty = Math.max(1, qty|0);
+      const it = findInCart(id); if (!it) return;
+      it.qty = qty; saveCart(); renderCart();
+    };
+    const removeFromCart = (id) => {
+      CART = CART.filter(i => i.id !== id);
+      saveCart(); renderCart();
+    };
+
+    // ---- Render Products ----
+    const renderProducts = () => {
+      const text = FILTER.trim().toLowerCase();
+      const items = PRODUCTS.filter(p => p.title.toLowerCase().includes(text));
+      grid.innerHTML = items.map(p => `
+        <div class="bg-white rounded-xl shadow p-3 flex flex-col">
+          <img class="w-full h-40 object-contain" src="${p.img}" alt="${p.title}">
+          <h3 class="mt-2 font-semibold line-clamp-2">${p.title}</h3>
+          <div class="mt-1 text-blue-600 font-bold">${fmt(p.price)}</div>
+          <button class="mt-auto bg-blue-600 text-white py-2 rounded hover:bg-blue-700" data-add="${p.id}">Add to Cart</button>
+        </div>
+      `).join("");
+      // bind add buttons
+      grid.querySelectorAll("[data-add]").forEach(btn => {
+        btn.addEventListener("click", () => addToCart(btn.dataset.add));
+      });
+    };
+
+    // ---- Render Cart ----
+    const renderCart = () => {
+      const merged = CART.map(ci => ({
+        ...ci,
+        product: PRODUCTS.find(p => p.id === ci.id)
+      })).filter(x => x.product);
+
+      cartItems.innerHTML = merged.length ? merged.map(({ id, qty, product }) => `
+        <div class="py-3 flex gap-3 items-center">
+          <img src="${product.img}" class="w-16 h-16 object-contain rounded border" alt="${product.title}">
+          <div class="flex-1">
+            <div class="font-semibold text-sm">${product.title}</div>
+            <div class="text-blue-600 font-bold">${fmt(product.price)}</div>
+            <div class="mt-2 flex items-center gap-2">
+              <button class="px-2 border rounded" data-dec="${id}">-</button>
+              <input class="w-12 border rounded text-center py-1" value="${qty}" data-qty="${id}">
+              <button class="px-2 border rounded" data-inc="${id}">+</button>
+            </div>
+          </div>
+          <button class="text-red-600" data-del="${id}">🗑️</button>
+        </div>
+      `).join("") : `<p class="text-sm text-gray-600">Your cart is empty.</p>`;
+
+      // events
+      cartItems.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => setQty(b.dataset.dec, (findInCart(b.dataset.dec)?.qty || 1) - 1));
+      cartItems.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => setQty(b.dataset.inc, (findInCart(b.dataset.inc)?.qty || 1) + 1));
+      cartItems.querySelectorAll("[data-qty]").forEach(i => i.onchange = () => setQty(i.dataset.qty, parseInt(i.value)));
+      cartItems.querySelectorAll("[data-del]").forEach(b => b.onclick = () => removeFromCart(b.dataset.del));
+
+      const total = merged.reduce((a, x) => a + x.product.price * x.qty, 0);
+      subtotalEl.textContent = fmt(total);
+    };
+
+    // ---- Drawer controls ----
+    openBtn.onclick = () => { drawer.classList.remove("hidden"); renderCart(); };
+    closeBtn.onclick = () => drawer.classList.add("hidden");
+    backdrop.onclick = () => drawer.classList.add("hidden");
+
+    // ---- Search ----
+    search.addEventListener("input", (e) => { FILTER = e.target.value; renderProducts(); });
+
+    // ---- Checkout ----
+    checkoutBtn.onclick = async () => {
+      if (!CART.length) { alert("Cart is empty"); return; }
+      try {
+        checkoutBtn.disabled = true; checkoutBtn.textContent = "Redirecting...";
+        const res = await fetch(`${API_BASE}/api/create-checkout-session`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: CART })
+        });
+        const data = await res.json();
+        if (data?.url) {
+          window.location = data.url; // Stripe Checkout
+        } else {
+          throw new Error(data?.error || "Failed to start checkout");
+        }
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        checkoutBtn.disabled = false; checkoutBtn.textContent = "Checkout";
+      }
+    };
+
+    // ---- Banners (success/cancel) ----
+    const params = new URLSearchParams(location.search);
+    if (params.get("success")) {
+      banner.innerHTML = `<div class="bg-green-100 border border-green-300 text-green-900 px-4 py-3 rounded">Payment successful! 🎉</div>`;
+      // clear cart after success
+      CART = []; saveCart(); renderCart();
+      history.replaceState({}, "", location.pathname);
+    } else if (params.get("canceled")) {
+      banner.innerHTML = `<div class="bg-yellow-100 border border-yellow-300 text-yellow-900 px-4 py-3 rounded">Payment canceled.</div>`;
+      history.replaceState({}, "", location.pathname);
+    }
+
+    // ---- Init ----
+    (async function init() {
+      updateCartCount();
+      try {
+        const res = await fetch(`${API_BASE}/api/products`);
+        PRODUCTS = await res.json();
+      } catch {
+        // fallback (if API down)
+        PRODUCTS = [];
+      }
+      renderProducts();
+      renderCart();
+    })();
+  </script>
+</body>
+</html>
